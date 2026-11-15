@@ -10,6 +10,7 @@ import LoginPage from './pages/LoginPage'
 import CommunityPage from './pages/CommunityPage'
 import CommunityDetailPage from './pages/CommunityDetailPage'
 import CommunityNewPage from './pages/CommunityNewPage'
+import H5TripPage from './pages/H5TripPage'
 
 function RequireAuth({ children }) {
   const { user } = useAuth()
@@ -33,6 +34,7 @@ export default function App() {
           <Route path="/community/new" element={<RequireAuth><CommunityNewPage /></RequireAuth>} />
           <Route path="/community/:id" element={<RequireAuth><CommunityDetailPage /></RequireAuth>} />
           <Route path="/print/:id" element={<PrintPage />} />
+          <Route path="/h5/trip/:routeId" element={<H5TripPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </PlanProvider>

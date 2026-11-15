@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import axios from 'axios'
+import { QRCodeSVG } from 'qrcode.react'
 import Skeleton from '../components/ui/Skeleton'
 import { useAuth } from '../context/AuthContext'
 import { useTripStore } from '../store/tripStore'
@@ -39,11 +40,11 @@ export default function ProfilePage() {
   const [activeTab, setActiveTab] = useState('plans')
   const [plans, setPlans] = useState([])
   const [loading, setLoading] = useState(true)
-  const [expandedId, setExpandedId] = useState(null)
-  const [expandedDetail, setExpandedDetail] = useState(null)
   const [toast, setToast] = useState(null)
   const [myPosts, setMyPosts] = useState([])
   const [myCollects, setMyCollects] = useState([])
+  const [deleteTarget, setDeleteTarget] = useState(null) // 待删除计划 id
+  const [exportPlan, setExportPlan] = useState(null)     // 待导出的计划 id
 
   const showToast = (msg, ms = 2000) => {
     setToast(msg)
@@ -91,50 +92,19 @@ export default function ProfilePage() {
       .catch(() => setMyCollects([]))
   }, [])
 
-  const handleExpand = async (routeId) => {
-    if (expandedId === routeId) {
-      setExpandedId(null)
-      setExpandedDetail(null)
-      return
-    }
-    try {
-      const res = await axios.get(`/api/route/${routeId}`)
-      setExpandedId(routeId)
-      setExpandedDetail(res.data)
-    } catch (err) {
-      console.error('加载详情失败：', err)
-    }
-  }
-
-  const handleDelete = async (routeId) => {
-    if (!confirm('确定删除这个计划？')) return
+  const confirmDelete = async () => {
+    if (!deleteTarget) return
+    const routeId = deleteTarget
     try {
       await axios.delete(`/api/route/${routeId}`)
-      setPlans(plans.filter(p => p.id !== routeId))
-      if (expandedId === routeId) {
-        setExpandedId(null)
-        setExpandedDetail(null)
-      }
+      setPlans(prev => prev.filter(p => p.id !== routeId))
+      setDeleteTarget(null)
+      showToast('计划已删除')
     } catch (err) {
       console.error('删除失败：', err)
-      alert('删除失败：' + (err.response?.data?.message || err.message))
+      setDeleteTarget(null)
+      showToast('删除失败：' + (err.response?.data?.message || err.message), 3000)
     }
-  }
-
-  const handleShare = async (planId) => {
-    const link = window.location.origin + '/route/' + planId
-    try {
-      await navigator.clipboard.writeText(link)
-    } catch {
-      // http 等非安全环境下 navigator.clipboard 不可用，走降级方案
-      const ta = document.createElement('textarea')
-      ta.value = link
-      document.body.appendChild(ta)
-      ta.select()
-      document.execCommand('copy')
-      document.body.removeChild(ta)
-    }
-    showToast('链接已复制')
   }
 
   // 从后端 getDetail 回显整条行程到首页（城市顺序 + 交通备注 + 景点）
@@ -316,69 +286,25 @@ export default function ProfilePage() {
                               继续规划
                             </button>
                             <button
-                              onClick={() => window.open('/print/' + plan.id, '_blank')}
-                              className="bg-stone-100 hover:bg-stone-200 text-stone-600 text-xs px-3 py-1.5 rounded-md transition-colors"
+                              onClick={() => setExportPlan(plan.id)}
+                              className="bg-blue-500 hover:bg-blue-600 text-white text-xs px-3 py-1.5 rounded-md transition-colors"
                             >
-                              存到手机
+                              导出手机
                             </button>
                             <button
-                              onClick={() => handleShare(plan.id)}
+                              onClick={() => navigate(`/route/${plan.id}`)}
                               className="bg-stone-100 hover:bg-stone-200 text-stone-600 text-xs px-3 py-1.5 rounded-md transition-colors"
                             >
-                              分享
+                              查看
                             </button>
                             <button
-                              onClick={() => handleExpand(plan.id)}
-                              className="bg-stone-100 hover:bg-stone-200 text-stone-600 text-xs px-3 py-1.5 rounded-md transition-colors"
-                            >
-                              {expandedId === plan.id ? '收起' : '查看'}
-                            </button>
-                            <button
-                              onClick={() => handleDelete(plan.id)}
+                              onClick={() => setDeleteTarget(plan.id)}
                               className="bg-stone-100 hover:bg-red-100 hover:text-red-600 text-stone-600 text-xs px-3 py-1.5 rounded-md transition-colors"
                             >
                               删除
                             </button>
                           </div>
                         </div>
-
-                        {/* 展开详情 */}
-                        {expandedId === plan.id && expandedDetail && (
-                          <div className="mt-5 -mx-5 -mb-5 border-t border-stone-100 p-5 bg-stone-50">
-                            {expandedDetail.nodes?.map((node, idx) => (
-                              <div key={idx} className="flex gap-3 py-2">
-                                <span className="w-6 h-6 rounded-md bg-blue-50 text-blue-600 border border-blue-200 text-xs font-semibold flex items-center justify-center flex-shrink-0">
-                                  {node.order}
-                                </span>
-                                <div className="min-w-0 flex-1">
-                                  <p className="text-sm text-stone-900">{node.poiName}</p>
-                                  <p className="text-xs text-stone-500 mt-0.5">
-                                    {node.stayDuration} 分钟
-                                  </p>
-                                  {node.tip && (
-                                    <p className="text-xs text-stone-500 mt-1">
-                                      💡 {node.tip}
-                                    </p>
-                                  )}
-                                </div>
-                              </div>
-                            ))}
-                            {expandedDetail.tickets?.length > 0 && (
-                              <div className="mt-4 pt-4 border-t border-stone-200">
-                                <p className="text-xs text-stone-500 mb-2">🚄 已绑定车次</p>
-                                {expandedDetail.tickets.map((t, idx) => (
-                                  <div key={idx} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5 text-sm">
-                                    <span className="text-blue-600">{t.travelDate || '—'}</span>
-                                    <span className="text-stone-900 font-medium">{t.trainCode}</span>
-                                    <span className="text-stone-500 text-xs">
-                                      {t.startTime} → {t.arriveTime}
-                                    </span>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        )}
                       </div>
                     ))}
                   </div>
@@ -481,6 +407,36 @@ export default function ProfilePage() {
                 {savingNickname ? '保存中…' : '保存'}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* 删除确认弹窗 */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-[70] bg-black/30 backdrop-blur-sm flex items-center justify-center" onClick={() => setDeleteTarget(null)}>
+          <div className="bg-white rounded-2xl shadow-xl p-6 w-[320px] max-w-[90vw]" onClick={(e) => e.stopPropagation()}>
+            <h3 className="font-bold text-stone-900 mb-2">删除计划</h3>
+            <p className="text-sm text-stone-500 mb-5">确定要删除这个计划吗？删除后无法恢复。</p>
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setDeleteTarget(null)} className="px-4 py-2 text-sm rounded-full text-stone-500 hover:bg-stone-100 transition">取消</button>
+              <button onClick={confirmDelete} className="px-5 py-2 text-sm rounded-full bg-red-500 text-white font-medium hover:bg-red-600 transition">确定</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 导出手机二维码弹窗 */}
+      {exportPlan && (
+        <div className="fixed inset-0 z-[70] bg-black/30 backdrop-blur-sm flex items-center justify-center" onClick={() => setExportPlan(null)}>
+          <div className="bg-white rounded-2xl shadow-xl p-6 w-[320px] max-w-[90vw] flex flex-col items-center" onClick={(e) => e.stopPropagation()}>
+            <h3 className="font-bold text-stone-900 mb-4">导出到手机</h3>
+            <div className="bg-white p-3 rounded-xl border border-stone-100">
+              <QRCodeSVG value={`${window.location.origin}/h5/trip/${exportPlan}`} size={200} />
+            </div>
+            <p className="text-xs text-stone-400 mt-4 text-center leading-relaxed">
+              手机扫码查看并编辑行程，或者直接分享给朋友
+            </p>
+            <button onClick={() => setExportPlan(null)} className="mt-4 px-5 py-2 text-sm rounded-full text-stone-500 hover:bg-stone-100 transition">关闭</button>
           </div>
         </div>
       )}
