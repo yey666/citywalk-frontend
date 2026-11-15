@@ -162,13 +162,19 @@ export default function RouteDetailPage() {
                       ) : (
                         (city.pois || []).map((poi, pi) => (
                           <div key={poi.poiId || pi} className="flex items-center gap-4 bg-stone-50 border border-stone-100 rounded-2xl px-4 py-3">
-                            <span className="w-8 h-8 rounded-full bg-white border border-stone-200 text-stone-700 text-sm font-bold flex items-center justify-center shrink-0">
-                              {pi + 1}
+                            <span className={`w-8 h-8 rounded-full border text-sm font-bold flex items-center justify-center shrink-0 ${
+                              poi.is_completed ? 'bg-green-500 border-green-500 text-white' : 'bg-white border-stone-200 text-stone-700'
+                            }`}>
+                              {poi.is_completed ? '✓' : pi + 1}
                             </span>
                             <div className="flex-1 min-w-0">
-                              <div className="font-semibold text-stone-900">{poi.name}</div>
+                              <div className={`font-semibold ${poi.is_completed ? 'text-stone-400 line-through' : 'text-stone-900'}`}>{poi.name}</div>
+                              {poi.user_note && <div className="text-xs text-stone-400 mt-1 leading-relaxed">{poi.user_note}</div>}
                               {poi.tip && <div className="text-xs text-stone-400 truncate mt-0.5">{poi.tip}</div>}
                             </div>
+                            {poi.user_photo && (
+                              <img src={poi.user_photo} alt="" className="w-12 h-12 rounded-xl object-cover border border-stone-100 shrink-0" />
+                            )}
                           </div>
                         ))
                       )}

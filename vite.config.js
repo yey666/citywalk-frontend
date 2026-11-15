@@ -5,6 +5,7 @@ import tailwindcss from '@tailwindcss/vite'
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
+    host: true,          // 监听 0.0.0.0，允许局域网手机访问
     port: 5173,
     strictPort: true,   // 端口被占用时直接报错，不自动切换
     proxy: {
