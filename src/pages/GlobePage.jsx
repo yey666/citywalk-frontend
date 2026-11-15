@@ -924,6 +924,7 @@ export default function GlobePage() {
     if (!container) return
 
     let disposed = false
+    let initTimer = null
 
     const initMap = () => {
       if (disposed || mapRef.current) return
@@ -938,32 +939,30 @@ export default function GlobePage() {
         zoom: NATIONAL_ZOOM,
         center: CHINA_CENTER,
         viewMode: '2D',
+        mapStyle: 'amap://styles/whitesmoke',
       })
       mapRef.current = map
       mapReadyRef.current = false
 
-      try {
-        map.setMapStyle('amap://styles/whitesmoke')
-      } catch (e) {
-        console.warn('应用浅色地图主题失败：', e)
-      }
-
-      // 地图加载完成后再打点
+      // 地图加载完成后再打点（whitesmoke 极简浅色底图）
       map.on('complete', () => {
         if (disposed || mapRef.current !== map) return
         mapReadyRef.current = true
+        try { map.resize() } catch (e) { /* 忽略 */ }
         renderMarkers()
       })
     }
 
     if (window.__AMAP_READY__ && window.AMap) {
-      initMap()
+      // 延迟 100ms 创建地图，等布局稳定，避免 StrictMode 下重复创建触发 AMap 的 v[w] 崩溃
+      initTimer = setTimeout(initMap, 100)
     } else {
       window.addEventListener('amap-ready', initMap)
     }
 
     return () => {
       disposed = true
+      if (initTimer) clearTimeout(initTimer)
       window.removeEventListener('amap-ready', initMap)
       if (fitTimerRef.current) clearTimeout(fitTimerRef.current)
       if (hoverHideTimerRef.current) clearTimeout(hoverHideTimerRef.current)
@@ -1177,9 +1176,9 @@ export default function GlobePage() {
     : 0
 
   return (
-    <div className="relative w-full h-screen overflow-hidden bg-stone-100">
-      {/* 高德地图：2D 中国全图（显式 h-screen，确保有高度） */}
-      <div ref={containerRef} className="relative w-full h-screen" />
+    <div className="relative w-full h-full overflow-hidden bg-stone-100">
+      {/* 高德地图：2D 中国全图（absolute inset-0 确保始终铺满父容器） */}
+      <div ref={containerRef} className="absolute inset-0 w-full h-full" />
 
       {/* 顶部：全局统一毛玻璃胶囊导航 */}
       <Navbar />
