@@ -1,10 +1,9 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { useNavigate } from 'react-router-dom'
 import axios from 'axios'
-import { useAuth } from '../context/AuthContext'
 import { useTripStore } from '../store/tripStore'
 import WorkbenchPanel from '../components/WorkbenchPanel'
 import AiChatWidget from '../components/AiChatWidget'
+import Navbar from '../components/Navbar'
 
 // 全国视野（偏东南，让东部繁华区更居中）
 const CHINA_CENTER = [105.5, 32.5]
@@ -397,10 +396,6 @@ function resolveRegion(ds, adcode, level) {
 }
 
 export default function GlobePage() {
-  const navigate = useNavigate()
-  const { logout } = useAuth()
-  const nickname = localStorage.getItem('nickname') || '用户'
-
   const { tripData, activeMode, activeCityId, addCity, addPoi, setActiveCity, fitSignal } = useTripStore()
 
   // 单城模式下当前聚焦的城市节点
@@ -1171,11 +1166,6 @@ export default function GlobePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeMode, activeCityNode?.pois, transitMode])
 
-  const handleLogout = () => {
-    logout()
-    navigate('/login', { replace: true })
-  }
-
   // AI 导游返回的 POI（第二步「Agent 操作地图」会据此打点）
   const aiPoisRef = useRef([])
   const handleAiPois = useCallback((pois) => {
@@ -1191,24 +1181,8 @@ export default function GlobePage() {
       {/* 高德地图：2D 中国全图（显式 h-screen，确保有高度） */}
       <div ref={containerRef} className="relative w-full h-screen" />
 
-      {/* 顶部：居中悬浮浅色毛玻璃胶囊导航 */}
-      <nav className="fixed top-4 left-1/2 -translate-x-1/2 w-[95%] max-w-7xl h-14 bg-white/80 backdrop-blur-md border border-white/60 rounded-full shadow-sm z-50 flex items-center justify-between px-8 text-stone-900">
-        <div
-          className="font-bold text-stone-900 tracking-wide cursor-pointer"
-          onClick={() => navigate('/')}
-        >
-          Citywalk
-        </div>
-        <div className="flex items-center gap-6 text-sm">
-          <button onClick={() => navigate('/')} className="text-stone-900 transition">首页</button>
-          <button onClick={() => navigate('/community')} className="text-stone-500 hover:text-stone-900 transition">社区</button>
-          <button onClick={() => navigate('/profile')} className="text-stone-500 hover:text-stone-900 transition">我的</button>
-        </div>
-        <div className="flex items-center gap-3 text-sm">
-          <span className="text-stone-500">{nickname}</span>
-          <button onClick={handleLogout} className="text-stone-400 hover:text-stone-700 transition">退出</button>
-        </div>
-      </nav>
+      {/* 顶部：全局统一毛玻璃胶囊导航 */}
+      <Navbar />
 
       {/* 接口错误提示 */}
       {status === 'error' && (
@@ -1341,9 +1315,7 @@ export default function GlobePage() {
 
       {/* 右侧抽屉：行程工作台（tripData 有内容时滑出） */}
       <div
-        className={`absolute top-0 right-0 h-full w-[440px] max-w-[92vw] z-30 bg-white/95 backdrop-blur-md border-l border-stone-200 shadow-2xl transition-transform duration-300 ease-out ${
-          tripData.length > 0 ? 'translate-x-0' : 'translate-x-full'
-        }`}
+        className="absolute top-0 right-0 h-full w-[440px] max-w-[92vw] z-30 bg-white/95 backdrop-blur-md border-l border-stone-200 shadow-2xl"
       >
         <WorkbenchPanel
           transitInfo={transitInfo}

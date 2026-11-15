@@ -398,6 +398,26 @@ function SortableCityRow({ city, isFirst, prevCity, onOpen, onRemove, onUpdateTr
   )
 }
 
+// 高德行政区划查城市（用于「灵感推荐」一键加城市）
+function searchCityByAmap(name) {
+  return new Promise((resolve) => {
+    if (!window.AMap) { resolve(null); return }
+    window.AMap.plugin('AMap.DistrictSearch', () => {
+      const ds = new window.AMap.DistrictSearch({ subdistrict: 0, extensions: 'base' })
+      ds.search(name, (status, result) => {
+        if (status === 'complete' && result.districtList && result.districtList.length > 0) {
+          const d = result.districtList.find(x => x.center && x.center.lng != null && x.center.lat != null)
+          if (d) {
+            resolve({ id: d.adcode, name: d.name, region: d.name, lng: d.center.lng, lat: d.center.lat })
+            return
+          }
+        }
+        resolve(null)
+      })
+    })
+  })
+}
+
 // ============ 工作台面板（纯组件，运行在 GlobePage 右侧抽屉内） ============
 export default function WorkbenchPanel({ transitInfo = [], transitMode = 'transit', onTransitModeChange }) {
   const {
@@ -406,6 +426,7 @@ export default function WorkbenchPanel({ transitInfo = [], transitMode = 'transi
     activeCityId,
     autoSaveEnabled,
     tripRouteId,
+    addCity,
     setActiveCity,
     backToOverview,
     updateCityPois,
@@ -425,6 +446,18 @@ export default function WorkbenchPanel({ transitInfo = [], transitMode = 'transi
   const [optResult, setOptResult] = useState(null)
   const [toast, setToast] = useState(null)
   const [saving, setSaving] = useState(false)
+  const [recommending, setRecommending] = useState(false)
+
+  const addRecommendedCity = async (name) => {
+    if (recommending) return
+    setRecommending(true)
+    try {
+      const city = await searchCityByAmap(name)
+      if (city) addCity(city)
+    } finally {
+      setRecommending(false)
+    }
+  }
 
   const showToast = useCallback((msg, ms = 2000, kind = 'dark') => {
     setToast({ msg, kind })
@@ -662,9 +695,29 @@ export default function WorkbenchPanel({ transitInfo = [], transitMode = 'transi
 
           <div className="flex-1 overflow-y-auto px-6 py-4">
             {cityNodes.length === 0 ? (
-              <div className="text-center text-stone-400 text-sm leading-relaxed py-16">
-                还没有城市<br />
-                点击地图上的城市光点，开始规划
+              <div className="flex flex-col items-center justify-center text-center py-12 min-h-full">
+                <div className="text-4xl mb-4">🧭</div>
+                <h2 className="text-lg font-bold text-stone-900">去哪里开启你的 Citywalk？</h2>
+                <p className="text-sm text-stone-400 mt-2 leading-relaxed max-w-xs">
+                  在上方地图点击城市光点，或在底部搜索栏输入想去的地方。
+                </p>
+
+                <div className="flex items-center gap-2 mt-6">
+                  {['成都', '杭州'].map(city => (
+                    <button
+                      key={city}
+                      onClick={() => addRecommendedCity(city)}
+                      disabled={recommending}
+                      className="px-4 py-2 rounded-full bg-white border border-stone-200 text-stone-700 text-sm font-medium hover:border-blue-300 hover:text-blue-600 transition disabled:opacity-50"
+                    >
+                      {recommending ? '…' : `去${city}`}
+                    </button>
+                  ))}
+                </div>
+
+                <p className="text-xs text-stone-400 mt-6 leading-relaxed">
+                  ✨ 也可以点击左下角 AI 导游，对我说「带我去大西北玩 5 天」。
+                </p>
               </div>
             ) : (
               <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>

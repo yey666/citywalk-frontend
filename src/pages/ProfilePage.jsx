@@ -4,6 +4,7 @@ import axios from 'axios'
 import Skeleton from '../components/ui/Skeleton'
 import { useAuth } from '../context/AuthContext'
 import { useTripStore } from '../store/tripStore'
+import Navbar from '../components/Navbar'
 
 function LightEmpty({ title, description, action }) {
   return (
@@ -41,20 +42,53 @@ export default function ProfilePage() {
   const [expandedId, setExpandedId] = useState(null)
   const [expandedDetail, setExpandedDetail] = useState(null)
   const [toast, setToast] = useState(null)
+  const [myPosts, setMyPosts] = useState([])
+  const [myCollects, setMyCollects] = useState([])
 
   const showToast = (msg, ms = 2000) => {
     setToast(msg)
     setTimeout(() => setToast(null), ms)
   }
 
-  const nickname = localStorage.getItem('nickname') || '用户'
+  const [nickname, setNickname] = useState(localStorage.getItem('nickname') || '用户')
+  const [editingNickname, setEditingNickname] = useState(false)
+  const [nicknameInput, setNicknameInput] = useState(localStorage.getItem('nickname') || '用户')
+  const [savingNickname, setSavingNickname] = useState(false)
   const username = localStorage.getItem('username') || 'user'
+
+  const saveNickname = async () => {
+    const val = nicknameInput.trim()
+    if (!val) {
+      alert('昵称不能为空')
+      return
+    }
+    setSavingNickname(true)
+    try {
+      await axios.put('/api/user/profile', { nickname: val })
+      localStorage.setItem('nickname', val)
+      setNickname(val)
+      setEditingNickname(false)
+      showToast('昵称已更新')
+    } catch (err) {
+      alert('更新失败：' + (err.response?.data?.message || err.message))
+    } finally {
+      setSavingNickname(false)
+    }
+  }
 
   useEffect(() => {
     axios.get('/api/user/my-plans')
       .then(res => setPlans(res.data))
       .catch(err => console.error('加载计划失败：', err))
       .finally(() => setLoading(false))
+
+    axios.get('/api/post/my-posts')
+      .then(res => setMyPosts(Array.isArray(res.data) ? res.data : []))
+      .catch(() => setMyPosts([]))
+
+    axios.get('/api/post/my-collects')
+      .then(res => setMyCollects(Array.isArray(res.data) ? res.data : []))
+      .catch(() => setMyCollects([]))
   }, [])
 
   const handleExpand = async (routeId) => {
@@ -130,24 +164,8 @@ export default function ProfilePage() {
 
   return (
     <div className="h-full w-full flex flex-col bg-stone-50 text-stone-900">
-      {/* 顶部：居中悬浮白色毛玻璃胶囊导航 */}
-      <nav className="fixed top-4 left-1/2 -translate-x-1/2 w-[95%] max-w-7xl h-14 bg-white/85 backdrop-blur-md rounded-full shadow-sm z-50 flex items-center justify-between px-8">
-        <div
-          className="font-bold text-stone-900 tracking-wide cursor-pointer"
-          onClick={() => navigate('/')}
-        >
-          Citywalk
-        </div>
-        <div className="flex items-center gap-6 text-sm">
-          <button onClick={() => navigate('/')} className="text-stone-500 hover:text-stone-900 transition">首页</button>
-          <button onClick={() => navigate('/community')} className="text-stone-500 hover:text-stone-900 transition">社区</button>
-          <button onClick={() => navigate('/profile')} className="text-stone-900 transition">我的</button>
-        </div>
-        <div className="flex items-center gap-3 text-sm">
-          <span className="text-stone-500">{nickname}</span>
-          <button onClick={handleLogout} className="text-stone-400 hover:text-stone-700 transition">退出</button>
-        </div>
-      </nav>
+      {/* 顶部：全局统一毛玻璃胶囊导航 */}
+      <Navbar />
 
       <div className="flex-1 flex overflow-hidden p-6 pt-20 gap-6">
         {/* 左侧栏：悬浮白卡片 */}
@@ -158,7 +176,16 @@ export default function ProfilePage() {
               <div className="w-20 h-20 rounded-full bg-gradient-to-br from-blue-400 to-indigo-500 flex items-center justify-center text-3xl font-bold text-white mb-4">
                 {nickname.charAt(0).toUpperCase()}
               </div>
-              <h2 className="text-lg font-semibold text-stone-900">{nickname}</h2>
+              <div className="flex items-center gap-2">
+                <h2 className="text-lg font-semibold text-stone-900">{nickname}</h2>
+                <button
+                  onClick={() => { setNicknameInput(nickname); setEditingNickname(true) }}
+                  className="text-stone-400 hover:text-stone-700 transition text-sm leading-none"
+                  title="编辑昵称"
+                >
+                  ✏️
+                </button>
+              </div>
               <p className="text-xs text-stone-500 mt-1">@{username}</p>
             </div>
 
@@ -191,7 +218,7 @@ export default function ProfilePage() {
                   <span>⭐</span>
                   <span>我的收藏</span>
                 </span>
-                <span className="text-xs">0</span>
+                <span className="text-xs">{myCollects.length}</span>
               </button>
 
               <button
@@ -206,7 +233,7 @@ export default function ProfilePage() {
                   <span>📝</span>
                   <span>我的发布</span>
                 </span>
-                <span className="text-xs">0</span>
+                <span className="text-xs">{myPosts.length}</span>
               </button>
             </nav>
 
@@ -360,21 +387,103 @@ export default function ProfilePage() {
             )}
 
             {activeTab === 'collections' && (
-              <LightEmpty
-                title="收藏功能开发中"
-                description="很快就能在这里看到你收藏的路线了"
-              />
+              <>
+                <h1 className="text-2xl font-bold text-stone-900 mb-6">我的收藏</h1>
+                {myCollects.length === 0 ? (
+                  <LightEmpty
+                    title="还没有收藏"
+                    description="在社区看到喜欢的帖子，点收藏就能在这里找到"
+                  />
+                ) : (
+                  <div className="space-y-3">
+                    {myCollects.map(p => (
+                      <div
+                        key={p.id}
+                        onClick={() => navigate(`/community/${p.id}`)}
+                        className="bg-white rounded-2xl p-4 shadow-sm border border-stone-100 flex items-center gap-3 cursor-pointer hover:shadow-md transition"
+                      >
+                        {p.images && p.images[0] ? (
+                          <img src={p.images[0]} alt="" className="w-16 h-16 rounded-xl object-cover shrink-0" />
+                        ) : (
+                          <div className="w-16 h-16 rounded-xl bg-stone-100 shrink-0" />
+                        )}
+                        <div className="flex-1 min-w-0">
+                          <div className="font-semibold text-stone-900 truncate">{p.title || '无标题'}</div>
+                          <div className="text-xs text-stone-400 mt-1">♡ {p.likeCount || 0} · ⭐ {p.collectCount || 0}</div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
             )}
 
             {activeTab === 'posts' && (
-              <LightEmpty
-                title="社区功能开发中"
-                description="很快就能在这里看到你发布的帖子了"
-              />
+              <>
+                <h1 className="text-2xl font-bold text-stone-900 mb-6">我的发布</h1>
+                {myPosts.length === 0 ? (
+                  <LightEmpty
+                    title="还没有发布帖子"
+                    description="去社区分享你的 Citywalk 见闻吧"
+                    action={
+                      <button
+                        onClick={() => navigate('/community/new')}
+                        className="px-5 py-2 text-sm rounded-full bg-blue-500 text-white hover:bg-blue-600 transition"
+                      >
+                        去发帖
+                      </button>
+                    }
+                  />
+                ) : (
+                  <div className="space-y-3">
+                    {myPosts.map(p => (
+                      <div
+                        key={p.id}
+                        onClick={() => navigate(`/community/${p.id}`)}
+                        className="bg-white rounded-2xl p-4 shadow-sm border border-stone-100 flex items-center gap-3 cursor-pointer hover:shadow-md transition"
+                      >
+                        {p.images && p.images[0] ? (
+                          <img src={p.images[0]} alt="" className="w-16 h-16 rounded-xl object-cover shrink-0" />
+                        ) : (
+                          <div className="w-16 h-16 rounded-xl bg-stone-100 shrink-0" />
+                        )}
+                        <div className="flex-1 min-w-0">
+                          <div className="font-semibold text-stone-900 truncate">{p.title || '无标题'}</div>
+                          <div className="text-xs text-stone-400 mt-1">♡ {p.likeCount || 0} · ⭐ {p.collectCount || 0}</div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
             )}
           </div>
         </main>
       </div>
+
+      {/* 修改昵称弹窗 */}
+      {editingNickname && (
+        <div
+          className="fixed inset-0 z-[70] bg-black/30 backdrop-blur-sm flex items-center justify-center"
+          onClick={() => setEditingNickname(false)}
+        >
+          <div className="bg-white rounded-2xl shadow-xl p-6 w-[320px] max-w-[90vw]" onClick={(e) => e.stopPropagation()}>
+            <h3 className="font-bold text-stone-900 mb-4">修改昵称</h3>
+            <input
+              value={nicknameInput}
+              onChange={e => setNicknameInput(e.target.value)}
+              autoFocus
+              className="w-full bg-stone-100 rounded-xl px-4 py-2.5 text-sm text-stone-900 border border-transparent focus:outline-none focus:ring-2 focus:ring-blue-300"
+            />
+            <div className="flex justify-end gap-2 mt-5">
+              <button onClick={() => setEditingNickname(false)} className="px-4 py-2 text-sm rounded-full text-stone-500 hover:bg-stone-100 transition">取消</button>
+              <button onClick={saveNickname} disabled={savingNickname} className="px-5 py-2 text-sm rounded-full bg-stone-900 text-white font-medium hover:bg-black transition disabled:opacity-50 disabled:cursor-not-allowed">
+                {savingNickname ? '保存中…' : '保存'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {toast && (
         <div className="fixed top-24 left-1/2 -translate-x-1/2 bg-stone-900/90 text-white px-6 py-3 rounded-full shadow-lg z-50">
