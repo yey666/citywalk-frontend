@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AMap 硬编码最小测试</title>
+  <style>
+    body { font-family: -apple-system, sans-serif; margin: 16px; }
+    #map { width: 100%; height: 420px; border: 1px solid #ccc; }
+    #log { margin-top: 12px; padding: 10px; background: #111; color: #0f0;
+           font: 12px/1.6 monospace; white-space: pre-wrap; min-height: 120px; }
+  </style>
+</head>
+<body>
+  <h3>AMap 硬编码最小测试（无 Vite / 无 .env）</h3>
+  <div id="map"></div>
+  <pre id="log"></pre>
+
+  <script>
+    function log(msg) {
+      document.getElementById('log').textContent += msg + '\n';
+      console.log('[AMapTest]', msg);
+    }
+
+    // 1) 安全密钥必须在脚本加载前挂到 window（这里硬编码，不用环境变量）
+    window._AMapSecurityConfig = {
+      securityJsCode: '439aacd910d496d8f6652c48d943926d',
+    };
+    log('已设置 window._AMapSecurityConfig.securityJsCode');
+
+    // 2) 硬编码 key 加载 JS API 2.0
+    const script = document.createElement('script');
+    script.src = 'https://webapi.amap.com/maps?v=2.0&key=c73e257b84583e729809b4e50daf23b4';
+    script.async = true;
+
+    script.onload = () => {
+      log('✅ 脚本加载成功，AMap.v = ' + (window.AMap && window.AMap.v));
+      try {
+        const map = new window.AMap.Map('map', {
+          zoom: 12,
+          center: [116.397428, 39.90923],
+        });
+        map.on('complete', () => log('✅✅ 地图 complete 事件触发 —— 瓦片加载成功，问题在别处'));
+      } catch (e) {
+        log('❌ 创建地图抛异常: ' + e.message);
+      }
+    };
+    script.onerror = () => log('❌ 高德脚本本身加载失败（检查 key 是否有效）');
+    document.head.appendChild(script);
+  </script>
+</body>
+</html>

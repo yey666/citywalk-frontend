@@ -418,6 +418,37 @@ function searchCityByAmap(name) {
   })
 }
 
+// DB 城市列表缓存（把城市名解析成后端 city.id，供 RAG 一键生成路线）
+let cityListCache = null
+async function resolveDbCity(name) {
+  const norm = normalizeCityName(name)
+  if (!norm) return null
+  if (!cityListCache) {
+    try {
+      const res = await axios.get('/api/city/list')
+      cityListCache = Array.isArray(res.data) ? res.data : []
+    } catch {
+      return null
+    }
+  }
+  return cityListCache.find(c => normalizeCityName(c.name) === norm) || null
+}
+
+// 从已选景点名称/提示里推断主题，作为一键生成路线的默认主题
+function inferTheme(pois) {
+  const text = (pois || []).map(p => `${p.name || ''} ${p.tip || ''}`).join(' ')
+  const rules = [
+    ['美食', ['餐厅', '美食', '面', '火锅', '小吃', '酒楼', '饭店', '茶楼', '咖啡', '粉', '排档']],
+    ['历史', ['寺', '庙', '故居', '古镇', '博物馆', '祠', '遗址', '古', '禅', '书院']],
+    ['文艺', ['美术馆', '书店', '艺术', '文创', '剧场', '音乐']],
+    ['出片', ['公园', '湖', '山', '海滩', '江', '桥', '塔', '园', '岛', '海', '湿地']],
+  ]
+  for (const [theme, keys] of rules) {
+    if (keys.some(k => text.includes(k))) return theme
+  }
+  return '出片'
+}
+
 // ============ 工作台面板（纯组件，运行在 GlobePage 右侧抽屉内） ============
 export default function WorkbenchPanel({ transitInfo = [], transitMode = 'transit', onTransitModeChange }) {
   const {
@@ -447,6 +478,7 @@ export default function WorkbenchPanel({ transitInfo = [], transitMode = 'transi
   const [toast, setToast] = useState(null)
   const [saving, setSaving] = useState(false)
   const [recommending, setRecommending] = useState(false)
+  const [generating, setGenerating] = useState(false)
 
   const addRecommendedCity = async (name) => {
     if (recommending) return
@@ -561,6 +593,49 @@ export default function WorkbenchPanel({ transitInfo = [], transitMode = 'transi
       showToast('优化失败：' + (err.response?.data?.message || err.message), 3000)
     } finally {
       setOptimizing(false)
+    }
+  }
+
+  // 一键生成路线：主题从已选景点推断，时长/体力用默认，无表单
+  const handleGenerate = async () => {
+    const cityName = activeCityNode?.cityName
+    if (!cityName) {
+      showToast('请先进入某个城市')
+      return
+    }
+    setGenerating(true)
+    try {
+      const city = await resolveDbCity(cityName)
+      if (!city) {
+        showToast(`「${cityName}」还没有内置 POI 数据，暂不支持一键生成（目前可用城市如佛山）`, 3000)
+        return
+      }
+      const theme = inferTheme(activeCityNode?.pois)
+      const res = await axios.post('/api/rag/generate-route', {
+        cityId: city.id,
+        theme,
+        duration: 4,
+        difficulty: '轻松',
+      })
+      const nodes = Array.isArray(res.data?.nodes) ? res.data.nodes : []
+      if (!nodes.length) {
+        showToast('没有生成出路线，稍后再试', 3000)
+        return
+      }
+      const pois = nodes.map(n => ({
+        poiId: n.poiId,
+        name: n.poiName || n.name || '',
+        lng: n.lng,
+        lat: n.lat,
+        stayDuration: n.stayDuration || 60,
+        tip: n.tip || '',
+      }))
+      updateCityPois(activeCityId, pois)
+      showToast(`已生成「${theme}」主题路线，共 ${nodes.length} 个景点`, 2500, 'success')
+    } catch (err) {
+      showToast('生成失败：该城市的 POI/向量数据可能还没初始化', 3000)
+    } finally {
+      setGenerating(false)
     }
   }
 
@@ -858,6 +933,13 @@ export default function WorkbenchPanel({ transitInfo = [], transitMode = 'transi
                 </span>
               </div>
             )}
+            <button
+              onClick={handleGenerate}
+              disabled={generating}
+              className="w-full py-3.5 rounded-full bg-stone-900 text-white text-sm font-bold shadow-lg hover:bg-black hover:-translate-y-0.5 transition disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              {generating ? 'AI 生成中...' : '✨ AI 一键生成路线'}
+            </button>
             <button
               onClick={handleOptimize}
               disabled={optimizing}

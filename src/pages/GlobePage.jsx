@@ -696,8 +696,13 @@ export default function GlobePage() {
     const map = mapRef.current
     if (!map) return
     const px = map.lngLatToContainer([Number(city.lng), Number(city.lat)])
+    // 已加入行程的城市图钉是「尖端在上」绘制，视觉位置比经纬度锚点高约 54~62px；
+    // 若卡片仍按锚点定位会盖住光标，触发 Marker 的 mouseout → 卡片 500ms 后自动隐藏，表现为“一闪就消失”。
+    // 这里把卡片整体上移，让卡片底边落在图钉顶部之上，避免盖住光标。
+    const inTrip = useTripStore.getState().tripData.some(n => n.type === 'city' && n.cityId === city.id)
+    const lift = inTrip ? 60 : 0
     setHoverCity(city)
-    setHoverPos({ x: px.x, y: px.y })
+    setHoverPos({ x: px.x, y: px.y - lift })
 
     const cityName = city.name
     // 先用城市自带封面兜底，POI 照片到达后再替换

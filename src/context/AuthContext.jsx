@@ -13,7 +13,8 @@ export function AuthProvider({ children }) {
   const login = (data) => setUser(data)
 
   const logout = () => {
-    localStorage.clear()
+    // 只清登录态，不清空行程草稿（planDraft:* / markedIds:* / citywalk-trip 等）
+    ;['token', 'userId', 'username', 'nickname'].forEach(k => localStorage.removeItem(k))
     setUser(null)
   }
 

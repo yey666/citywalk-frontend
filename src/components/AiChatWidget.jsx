@@ -1,5 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import axios from 'axios'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import { useTripStore } from '../store/tripStore'
 
 // 解析一段 SSE 事件为 JSON 对象（后端返回 { type:'text'|'pois', ... }）
@@ -143,6 +145,24 @@ async function ensureCity(name) {
   return findCityNode(useTripStore.getState(), name)
 }
 
+// DB 城市列表缓存（把城市名解析成后端 city.id，供 RAG 一键生成路线）
+let cityListCache = null
+
+// 把城市名解析成后端 DB 城市对象（含 id/lng/lat 等），供一键生成路线使用
+async function resolveDbCity(name) {
+  const norm = normalizeCity(name)
+  if (!norm) return null
+  if (!cityListCache) {
+    try {
+      const res = await axios.get('/api/city/list')
+      cityListCache = Array.isArray(res.data) ? res.data : []
+    } catch {
+      return null
+    }
+  }
+  return cityListCache.find(c => normalizeCity(c.name) === norm) || null
+}
+
 // 起止时间转分钟差
 function trainDurationMinutes(start, arrive) {
   const toMin = (t) => {
@@ -250,6 +270,57 @@ async function executeCommand(command) {
       })
 
       return `✅ 查到了${trains.length}趟车，最快的是 ${best.trainCode}（${best.startTime} → ${best.arriveTime}）`
+    }
+
+    if (command.action === 'generate_route') {
+      const cityName = String(command.cityName || '').trim()
+      const theme = String(command.theme || '出片').trim()
+      const duration = Number(command.duration) || 4
+      const difficulty = String(command.difficulty || '轻松').trim()
+
+      const city = await resolveDbCity(cityName)
+      if (!city) {
+        return `⚠️ 「${cityName}」还没有内置 POI 数据，暂不支持一键生成路线（目前可用城市如佛山）`
+      }
+
+      const state = useTripStore.getState()
+      let node = findCityNode(state, city.name)
+      if (!node) {
+        state.addCity(city)
+        node = findCityNode(useTripStore.getState(), city.name)
+      }
+
+      let res
+      try {
+        res = await axios.post('/api/rag/generate-route', {
+          cityId: city.id,
+          theme,
+          duration,
+          difficulty,
+        })
+      } catch (e) {
+        return '⚠️ 生成失败：该城市的 POI/向量数据可能还没初始化（可在接口文档调 /api/rag/init-poi-vectors）'
+      }
+
+      const nodes = Array.isArray(res.data?.nodes) ? res.data.nodes : []
+      if (!nodes.length) {
+        return '⚠️ 没有生成出路线，换个主题或时长再试试'
+      }
+
+      const pois = nodes.map(n => ({
+        poiId: n.poiId,
+        name: n.poiName || n.name || '',
+        lng: n.lng,
+        lat: n.lat,
+        stayDuration: n.stayDuration || 60,
+        tip: n.tip || '',
+      }))
+
+      useTripStore.getState().updateCityPois(node.cityId, pois)
+      useTripStore.getState().setActiveCity(node.cityId)
+
+      const title = res.data?.title ? `「${res.data.title}」` : ''
+      return `✅ 已为「${city.name}」生成 ${theme} 路线${title}，共 ${nodes.length} 个景点，已加到行程里`
     }
   } catch (e) {
     return `⚠️ 自动操作失败：${e.message}`
@@ -415,19 +486,29 @@ export default function AiChatWidget({ cityName, cityId, onPois }) {
                 你好，我是你的 Citywalk AI 导游<br />想加城市或景点，直接跟我说～
               </p>
             )}
-            {messages.map((m, i) => (
-              <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                <div
-                  className={`max-w-[80%] px-3 py-2 rounded-2xl text-sm whitespace-pre-wrap break-words ${
-                    m.role === 'user'
-                      ? 'bg-stone-900 text-white rounded-br-md'
-                      : 'bg-stone-100 text-stone-800 rounded-bl-md'
-                  }`}
-                >
-                  {m.content || (streaming && m.role === 'assistant' ? '…' : '')}
+            {messages.map((m, i) => {
+              const isUser = m.role === 'user'
+              const text = m.content || (streaming && !isUser ? '…' : '')
+              return (
+                <div key={i} className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}>
+                  <div
+                    className={`max-w-[80%] px-3 py-2 rounded-2xl text-sm break-words ${
+                      isUser
+                        ? 'bg-stone-900 text-white rounded-br-md whitespace-pre-wrap'
+                        : 'bg-stone-100 text-stone-800 rounded-bl-md'
+                    }`}
+                  >
+                    {isUser ? (
+                      text
+                    ) : (
+                      <div className="prose prose-sm prose-stone max-w-none [&_p]:my-1 [&_ul]:my-1 [&_ol]:my-1">
+                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{text}</ReactMarkdown>
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
 
           <div className="flex items-center gap-2 px-3 py-3 border-t border-stone-100 shrink-0">
